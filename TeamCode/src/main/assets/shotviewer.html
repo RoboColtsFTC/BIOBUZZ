@@ -385,7 +385,10 @@
 
   function drawChart(canvas, list, opts) {
     var dpr = window.devicePixelRatio || 1;
-    var W = canvas.clientWidth, H = parseInt(canvas.getAttribute("height"), 10);
+    // Remember the chart's height from the HTML once: setting canvas.height below
+    // (scaled for high-resolution screens) overwrites that attribute.
+    if (!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute("height");
+    var W = canvas.clientWidth, H = parseInt(canvas.dataset.h, 10);
     canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + "px";
     var g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     var L = 52, R = 10, T = 8, B = 24, pw = W - L - R, ph = H - T - B;
