@@ -6,6 +6,8 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+
 import org.firstinspires.ftc.teamcode.Actuation.ActuatorControl;
 
 import java.util.Objects;
@@ -198,6 +200,12 @@ public class ContinuousMotor {
 
     public double GetPower() {
         return motor.getPower();
+    }
+
+    // Current the motor is drawing, in amps. Each call is a separate read from the hub
+    // (it is not part of a bulk read), so it takes a couple of milliseconds.
+    public double GetCurrentAmps() {
+        return motor.getCurrent(CurrentUnit.AMPS);
     }
 
     public boolean IsRunning() {

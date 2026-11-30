@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.Actuation;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -12,6 +13,7 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -34,8 +36,14 @@ import java.util.Locale;
  *   nectar_power / pollen_power     power being sent to the flywheels
  *   feed_power     power being sent to the feeder
  *   battery_v      battery voltage
+ *   nectar_amps / pollen_amps / feed_amps   current each motor draws (amps)
+ *   nectar_watts / pollen_watts / feed_watts  electrical power = battery_v x amps (watts)
+ *                  The current columns are blank when LOG_CURRENT is off.
+ *   nectar_p / nectar_i / nectar_d / nectar_f   velocity PIDF the hub is using for Nectar
+ *   pollen_p / pollen_i / pollen_d / pollen_f   velocity PIDF the hub is using for Pollen
  *
- * Copy the files off with Android Studio's Device Explorer or
+ * To see the plots, connect to the robot Wi-Fi and open http://192.168.43.1:8080/shots
+ * (see ShotLogViewer). Or copy the files off with Android Studio's Device Explorer or
  * "adb pull /sdcard/FIRST/ShotLogs", then open them in Excel or Google Sheets.
  */
 @Config
@@ -45,6 +53,9 @@ public class ShotLogger {
     public static boolean ENABLED = true;
     // Keep recording this long (ms) after the shot finishes, to see the flywheels recover.
     public static double TAIL_MS = 500;
+    // Also record motor current and power. Each current reading is a separate
+    // command to the hub (~2 ms each, 3 motors), so turn this off if loop time matters.
+    public static boolean LOG_CURRENT = true;
 
     private final LinearOpMode opmode;
     private final Actuators actuators;
@@ -114,7 +125,9 @@ public class ShotLogger {
             fileName = "shot_" + stamp + ".csv";
             writer = new BufferedWriter(new FileWriter(new File(dir, fileName)));
             writer.write("t_ms,state,start_state,nectar_rpm,pollen_rpm,nectar_set_rpm,pollen_set_rpm,"
-                    + "nectar_power,pollen_power,feed_power,battery_v\n");
+                    + "nectar_power,pollen_power,feed_power,battery_v,"
+                    + "nectar_amps,pollen_amps,feed_amps,nectar_watts,pollen_watts,feed_watts,"
+                    + "nectar_p,nectar_i,nectar_d,nectar_f,pollen_p,pollen_i,pollen_d,pollen_f\n");
             shotTime.reset();
             nectarMinFeeding = Double.MAX_VALUE;
             pollenMinFeeding = Double.MAX_VALUE;
@@ -138,8 +151,24 @@ public class ShotLogger {
             pollenMinFeeding = Math.min(pollenMinFeeding, pollenRpm);
         }
 
-        String volts = battery != null ? String.format(Locale.US, "%.2f", battery.getVoltage()) : "";
-        String row = String.format(Locale.US, "%.0f,%s,%s,%.0f,%.0f,%.0f,%.0f,%.3f,%.3f,%.3f,%s\n",
+        double v = battery != null ? battery.getVoltage() : Double.NaN;
+        String volts = battery != null ? String.format(Locale.US, "%.2f", v) : "";
+
+        // Current, and power = battery voltage x current.
+        String electrical = ",,,,,";
+        if (LOG_CURRENT) {
+            double nectarA = actuators.LaunchMotor_One.GetCurrentAmps();
+            double pollenA = actuators.LaunchMotor_Two.GetCurrentAmps();
+            double feedA = actuators.FeedMotor.GetCurrentAmps();
+            electrical = String.format(Locale.US, "%.3f,%.3f,%.3f,%s,%s,%s",
+                    nectarA, pollenA, feedA, watts(v, nectarA), watts(v, pollenA), watts(v, feedA));
+        }
+
+        // PIDF the hub is using. GetVelocityPIDF() is cached, so this doesn't slow the loop.
+        String pidf = pidf(actuators.LaunchMotor_One.GetVelocityPIDF()) + ","
+                + pidf(actuators.LaunchMotor_Two.GetVelocityPIDF());
+
+        String row = String.format(Locale.US, "%.0f,%s,%s,%.0f,%.0f,%.0f,%.0f,%.3f,%.3f,%.3f,%s,%s,%s\n",
                 shotTime.milliseconds(),
                 state,
                 startState,
@@ -150,7 +179,9 @@ public class ShotLogger {
                 actuators.LaunchMotor_One.GetPower(),
                 actuators.LaunchMotor_Two.GetPower(),
                 actuators.FeedMotor.GetPower(),
-                volts);
+                volts,
+                electrical,
+                pidf);
         try {
             writer.write(row);
             // Flush every row so the data is saved even if the OpMode is stopped mid-shot.
@@ -160,6 +191,28 @@ public class ShotLogger {
             ENABLED = false;
             lastSummary = "logging off, error: " + e.getMessage();
         }
+    }
+
+    private static String pidf(PIDFCoefficients c) {
+        if (c == null) {
+            return ",,,";
+        }
+        return num(c.p) + "," + num(c.i) + "," + num(c.d) + "," + num(c.f);
+    }
+
+    // Up to 6 significant digits, without trailing zeros (10.0000 -> 10).
+    private static String num(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) {
+            return "";
+        }
+        if (v == 0) {
+            return "0";   // some Android versions don't strip the zeros from 0.00000
+        }
+        return new BigDecimal(String.format(Locale.US, "%.6g", v)).stripTrailingZeros().toPlainString();
+    }
+
+    private static String watts(double volts, double amps) {
+        return Double.isNaN(volts) ? "" : String.format(Locale.US, "%.1f", volts * amps);
     }
 
     private void close() {
