@@ -6,9 +6,9 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import org.firstinspires.ftc.teamcode.Actuation.Actuators.AngleServo;
+
 import org.firstinspires.ftc.teamcode.Actuation.Actuators.ContinuousMotor;
-import org.firstinspires.ftc.teamcode.Actuation.Actuators.ContinuousServo;
+
 import org.firstinspires.ftc.teamcode.LightsandIndicators.GoBuildaPWMLight;
 import org.firstinspires.ftc.teamcode.Actuation.Actuators.DualAngleServo;
 

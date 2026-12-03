@@ -1,5 +1,9 @@
 package org.firstinspires.ftc.teamcode.Actuation;
 
+import androidx.annotation.NonNull;
+
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.acmerobotics.roadrunner.Action;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 public class FlowerRamp {
@@ -9,6 +13,11 @@ public class FlowerRamp {
     public ActuatorControl.Params param;
     private boolean x_debounce = false;
     private boolean y_debounce =false;
+    public enum State{
+        up,
+        down
+    }
+    public State state=State.up;
 
 
     // Constructor
@@ -19,17 +28,44 @@ public class FlowerRamp {
         this.param=param;
     }
 
-    public enum State{
-        up,
-        down
+
+
+    public Action RampUp() {
+        return new Action() {
+            private boolean initialized = false;
+
+            @Override
+            public boolean run(@NonNull TelemetryPacket telemetryPacket) {
+                if (!initialized) {
+                    state =State.up;
+                }
+                return dualApposingServoAngleControl();
+            }
+        };
     }
-    public State state=State.up;
+
+    public Action RampDown() {
+        return new Action() {
+            private boolean initialized = false;
+
+            @Override
+            public boolean run(@NonNull TelemetryPacket telemetryPacket) {
+                if (!initialized) {
+                    state =State.down;
+                }
+                return dualApposingServoAngleControl();
+            }
+        };
+    }
+
+
+
     //Method to be called during every loop
     public void run() {
         dualApposingServoAngleControl();
     }
 
-    public void dualApposingServoAngleControl(){
+    public boolean dualApposingServoAngleControl(){
 
 
         if(opmode.gamepad2.x & !x_debounce){
@@ -51,10 +87,13 @@ public class FlowerRamp {
 
             case up:
                 actuators.FlowerRamp.SetFirstPosition();
-                break;
+                return true;
             case down:
                 actuators.FlowerRamp.SetSecondPosition();
-                break;
+                return true;
+            default:
+                return true;
+
 
         }
         }
