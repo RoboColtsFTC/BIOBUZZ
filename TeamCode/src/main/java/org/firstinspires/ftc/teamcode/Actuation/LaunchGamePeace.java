@@ -75,8 +75,9 @@ public class LaunchGamePeace {
                     StartState = State.START;
                     LauncherRuntime.reset();
                     initialized = true;
-                    StartSEQDelay_ms=3000;
-
+                    if(!actuators.LaunchMotor_One.IsRunning()) {
+                        StartSEQDelay_ms = 2000;
+                    }
                 }
                 return LaunchGamePeace_run();
             }

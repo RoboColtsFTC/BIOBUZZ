@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.autos;
 
 import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.TranslationalVelConstraint;
 import com.acmerobotics.roadrunner.ftc.Actions;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -21,19 +22,20 @@ public final class BlueAutoLaunch extends LinearOpMode {
         /* -------------------------------------------------------------------------------------- */
         // beginPose = new Pose2d(0, 0, Math.toRadians(0));
         drive.localizer.setPose(beginPose);
-        Actions.runBlocking(drive.actionBuilder(beginPose)            //  .strafeToLinearHeading(new Vector2d(0,-10), Math.toRadians(-90))
-                //   .turn(Math.toRadians(45))
-                //.strafeToLinearHeading(new Vector2d(15,0), Math.toRadians(0)) // move from start into shooting position
-                                .stopAndAdd(robot.actuatorcontrol.launchgamepeace.Launch_Auto())
-                                .stopAndAdd(robot.actuatorcontrol.intake.Intake_auto()) // intake on
-                                .strafeToLinearHeading(new Vector2d(46,0), Math.toRadians(0))
-                                .waitSeconds(3)
-                                .stopAndAdd(robot.actuatorcontrol.intake.Intake_auto_Stop()) // intake off
-                                .strafeToLinearHeading(new Vector2d(34,0), Math.toRadians(0))
-                                .strafeToLinearHeading(new Vector2d(38,-85), Math.toRadians(0))
-                                .strafeToLinearHeading(new Vector2d(42,-85), Math.toRadians(0))
-  //              .strafeToLinearHeading(new Vector2d(85,47), Math.toRadians(0))
-                //             .stopAndAdd(robot.actuatorcontrol.intake.Intake_auto())  //start intake action
+        Actions.runBlocking(drive.actionBuilder(beginPose)
+                .strafeToLinearHeading(new Vector2d(0,-2), Math.toRadians(0))
+                .stopAndAdd(robot.actuatorcontrol.launchgamepeace.Launch_Auto())
+                .stopAndAdd(robot.actuatorcontrol.intake.Intake_auto()) // intake on
+                .strafeToLinearHeading(new Vector2d(48,0), Math.toRadians(0), new TranslationalVelConstraint(15.0))
+                .waitSeconds(.3)
+                .strafeToLinearHeading(new Vector2d(32,0), Math.toRadians(0))
+                .strafeToLinearHeading(new Vector2d(34,-110), Math.toRadians(180.0))
+                .strafeToLinearHeading(new Vector2d(-3,-110), Math.toRadians(180.0))
+                .stopAndAdd(robot.actuatorcontrol.intake.Intake_auto_Stop()) // intake off
+                .strafeToLinearHeading(new Vector2d(-3,-124), Math.toRadians(175.0))
+                .stopAndAdd(robot.actuatorcontrol.launchgamepeace.Launch_Auto())
+                .strafeToLinearHeading(new Vector2d(-5,-110), Math.toRadians(180.0))
+                .strafeToLinearHeading(new Vector2d(46,-110), Math.toRadians(180.0))
 
                 .build());
 
