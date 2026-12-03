@@ -204,7 +204,7 @@
         <button data-add="intakeOn" title="I">+ Intake on <kbd>I</kbd></button>
         <button data-add="intakeOff" title="O">+ Intake off <kbd>O</kbd></button>
         <button id="btnLead" title="Turn the robot so a side intake faces the way it drives to here (L)">Intake lead <kbd>L</kbd></button>
-        <button data-add="checkTip" title="Check with the camera whether our HIVE tipped, then run one of two branches (C)">+ Check tip <kbd>C</kbd></button>
+        <button data-add="checkTip" title="Check with the camera whether our HIVE tipped, then run one of two branches (C). Planning only: needs IsCellUp in the robot code, so the auto will not compile yet.">+ Check tip <kbd>C</kbd></button>
       </div>
       <div class="row" style="margin-top:8px">
         <button id="btnUpdate" class="small" title="Move the selected waypoint to the robot's pose (U)">Set selected to robot <kbd>U</kbd></button>
@@ -265,7 +265,7 @@
         <label for="sLen">Length (in, front to back)</label><input type="number" id="sLen" step="0.5" min="6" max="18">
         <label for="sWid">Width (in)</label><input type="number" id="sWid" step="0.5" min="6" max="18">
         <label for="sShooter">Shooters face Road Runner</label>
-        <select id="sShooter"><option value="back">&minus;x (our robot)</option><option value="front">+x</option></select>
+        <select id="sShooter" title="Which way the shooters face in Road Runner terms. Road Runner +x is the way the Pinpoint's X arrow points."><option value="-y">&minus;y (our robot: Pinpoint X arrow points left)</option><option value="+y">+y</option><option value="-x">&minus;x</option><option value="+x">+x</option></select>
         <label for="sKeepIn" title="Under the frame, on the side toward the field center. The legs lean in, so the top of the robot hits first.">HIVE leg keepout, inside (in)</label>
         <input type="number" id="sKeepIn" step="0.5" min="0" max="24">
         <label for="sKeepOut" title="Outside the frame and past the ends of the leg. The foot sticks out along the floor, so the bottom of the robot hits first.">HIVE leg keepout, outside (in)</label>
@@ -276,6 +276,8 @@
         safe. 0 turns that side off; hitting the leg itself is always flagged.</p>
       <h3>Time estimate</h3>
       <div class="grid2">
+        <label for="sShotCall">Shoot command</label>
+        <select id="sShotCall"><option value="launch">Launch_Auto (team autos; 2 s pause after a cold start)</option><option value="shoot">Shoot_Auto (no pause)</option></select>
         <label for="sSpin">Flywheel spin-up (s)</label><input type="number" id="sSpin" step="0.1" min="0">
         <label for="sFeed">Shoot: feed + requeue (s)</label><input type="number" id="sFeed" step="0.1" min="0">
         <label for="sIntake">Intake / shooter on, off (s)</label><input type="number" id="sIntake" step="0.1" min="0">
@@ -288,7 +290,7 @@
         <label for="sAng">Max turn (deg/s)</label><input type="number" id="sAng" step="5" min="10">
       </div>
       <p class="hint">Speed limits match <code>MecanumDrive.PARAMS</code> (maxWheelVel 50, maxProfileAccel 50,
-        minProfileAccel -30, maxAngVel &pi;). Shoot (<code>Shoot_Auto()</code>) waits until the flywheels are at
+        minProfileAccel -30, maxAngVel &pi;). Shoot (<code>Launch_Auto()</code> or <code>Shoot_Auto()</code>, picked above) waits until the flywheels are at
         the ready RPM, feeds for <code>Feed_Launch_ms</code> (1.5 s), then requeues for <code>Feed_Requeue_ms</code> (0.75 s).
         Spin-up is the time from Shooter on until the flywheels reach the ready RPM; measure it on the robot
         (the code gives up waiting after <code>Spinup_Timeout_ms</code> = 2 s).
@@ -360,8 +362,9 @@
       <h3>Field coordinates</h3>
       <p>Inches, origin at the field center, seen from the audience: +x toward the blue alliance wall (right),
         +y away from the audience. Positive angles are counterclockwise. The robot's front is its shooters, and the intakes are on both
-        sides. Headings are Road Runner's, which on our robot point out the back, away from the shooters. So heading 0
-        means the shooters face the red wall, and heading 180 means they face the blue wall.</p>
+        sides. Headings are Road Runner's: heading 0 is the way the Pinpoint's X arrow points, which on our robot is
+        out its left side. So heading 0 means the shooters face the audience, 90 the blue wall, 180 the scoring table,
+        and -90 the red wall.</p>
       <h3>Rules it checks</h3>
       <p>Start (G304): touching the wall, on your side (red columns A-C, blue D-F), not in the LOADING ZONE,
         not touching a FLOWER. During AUTO: stays on your side (G402), stays inside the walls,
@@ -440,7 +443,7 @@ const DEFAULT_UP = { red: 'audience', blue: 'scoring' };
 // line to match its name, and drop the "not in the robot code" warnings (AIM_EXISTS).
 const AIM_CALL = 'robot.Aim_Auto(drive)';
 const AIM_EXISTS = false;
-const aimOn = st => st.type === 'shoot' && st.aim !== false;   // on unless unchecked
+const aimOn = st => st.type === 'shoot' && st.aim === true;   // off unless checked
 
 // Check tip. Not in the robot code yet: when it is added, change this to match its name
 // and set TIP_EXISTS. It gets the SDK cluster name of the CELL that is up if our HIVE tipped,
@@ -449,7 +452,17 @@ const TIP_CALL = cluster => `robot.IsCellUp("${cluster}")`;
 const TIP_EXISTS = false;
 
 // Existing autos in TeamCode/.../autos, so we can warn about overwriting them
-const EXISTING_AUTOS = ['RedAutoLaunch', 'BlueAutoLaunch', 'RedAutoPark', 'BlueAutoPark'];
+const EXISTING_AUTOS = ['RedAutoLaunch', 'BlueAutoLaunch', 'RedAutoPark', 'BlueAutoPark', 'RedAutoAngle', 'BlueAutoAngle'];
+
+// The shot command. Launch_Auto is what the team's own autos use. When the flywheels are off
+// at the start of the shot it waits LAUNCH_COLD_DELAY more after they reach speed, and the
+// robot code keeps that pause for every later Launch_Auto in the same auto (StartSEQDelay_ms
+// is never set back to 0). Shoot_Auto feeds as soon as the flywheels are at speed.
+const SHOT_CALLS = {
+  launch: 'robot.actuatorcontrol.launchgamepeace.Launch_Auto()',
+  shoot: 'robot.actuatorcontrol.launchgamepeace.Shoot_Auto()',
+};
+const LAUNCH_COLD_DELAY = 2.0;   // s, StartSEQDelay_ms in Launch_Auto
 
 // ============================================================================
 // Small math helpers
@@ -521,11 +534,22 @@ function profile(d, v, a, dc) {
 // has NOT tipped; routine.tipped holds the steps that run if it HAS tipped.
 function defaultStart(alliance) {
   // Back against the alliance wall, facing the center, between the FLOWER and the LOADING ZONE
-  const p = { x: -63, y: 0, h: 0 };
+  const p = { x: -63, y: 0, h: headingFor(0) };
   return alliance === 'red' ? p : mirrorPose(p);
 }
+// Version 1 routines were planned with the shooters on Road Runner -x. Version 2 has them on -y (the Pinpoint
+// X arrow points out the robot's left side), so turn every heading to keep the shooters facing the same way.
+const ROUTINE_V = 2;
+function upgradeRoutine(r) {
+  if ((r.v || 1) < 2) {
+    const turn = p => { if (typeof p.h === 'number') p.h = r1(normDeg(p.h - 90)); };
+    turn(r.start); r.steps.forEach(turn); (r.tipped || []).forEach(turn);
+  }
+  r.v = ROUTINE_V;
+  return r;
+}
 function newRoutine(alliance = 'red') {
-  return { name: 'Launch', alliance, upCell: DEFAULT_UP[alliance], start: defaultStart(alliance), steps: [] };
+  return { v: ROUTINE_V, name: 'Test1', alliance, upCell: DEFAULT_UP[alliance], start: defaultStart(alliance), steps: [] };
 }
 
 // The pose the robot is at when step i begins (after all moves before it)
@@ -566,15 +590,22 @@ function upCellAt(r, i = r.steps.length) {
   return r.branch === 'tipped' && i > checkIndex(r) ? flipCell(r.upCell) : r.upCell;
 }
 
-// Direction the shooters face. The page calls that side the robot's front; Road Runner's
-// heading (+x) on our robot points out the back, away from the shooters.
-function frontDeg(h) { return settings.shooter === 'back' ? h + 180 : h; }
+// Direction the shooters face, in degrees from Road Runner +x. The page calls that side the robot's front.
+// Road Runner +x is the way the Pinpoint's X arrow points. On our robot that is out the left side,
+// so the shooters face Road Runner -y.
+const SHOOTER_OFF = { '+x': 0, '+y': 90, '-x': 180, '-y': -90 };
+function shooterOff(shooter = settings.shooter) { return SHOOTER_OFF[shooter] ?? -90; }
+function frontDeg(h) { return h + shooterOff(); }
+function headingFor(front) { return normDeg(front - shooterOff()); }
+// Footprint along Road Runner x and y. Length is front to back, so it lies along y when the shooters face +-y.
+function rrSize(cfg = settings) { return shooterOff(cfg.shooter) % 180 ? [cfg.wid, cfg.len] : [cfg.len, cfg.wid]; }
+function footprint(p, cfg = settings) { const [L, W] = rrSize(cfg); return robotPoly(p, L, W); }
 
 // Heading that points the shooter at our upward CELL from point p
 function aimHeading(routine, p, shooter, i) {
   const c = cellCenter(routine.alliance, upCellAt(routine, i));
   const toCell = Math.atan2(c.y - p.y, c.x - p.x) / DEG;
-  return normDeg(shooter === 'back' ? toCell + 180 : toCell);
+  return normDeg(toCell - shooterOff(shooter));
 }
 function shotInfo(routine, p, shooter, i) {
   const c = cellCenter(routine.alliance, upCellAt(routine, i));
@@ -590,6 +621,7 @@ function buildTimeline(routine, cfg) {
   const segs = [];
   let t = 0, p = { ...routine.start }, intake = false;
   let shooterOnAt = null;                  // time the flywheels were turned on, null = off
+  let launchPause = false;                 // Launch_Auto's 2 s pause, once a shot started cold
   routine.steps.forEach((s, i) => {
     let seg;
     if (s.type === 'move') {
@@ -601,7 +633,7 @@ function buildTimeline(routine, cfg) {
       seg = { i, type: 'move', t0: t, T, from: { ...p }, to: { x: s.x, y: s.y, h: s.h }, d, dh, tr, rot };
       p = { x: s.x, y: s.y, h: s.h };
     } else {
-      let T, spinWait = 0, aimT = 0, aimDh = 0;
+      let T, spinWait = 0, aimT = 0, aimDh = 0, launchWait = 0;
       const at = { ...p };
       if (s.type === 'shoot') {
         // Camera aim first: turn the rest of the way to the CELL, if it is close enough
@@ -612,9 +644,14 @@ function buildTimeline(routine, cfg) {
           if (Math.abs(dh) <= cfg.aimRange) { aimDh = dh; p = { ...p, h: normDeg(p.h + dh) }; }
         }
         // Wait for the flywheels to reach speed, then feed. Shoot turns them on if they are off.
-        if (shooterOnAt === null) { spinWait = cfg.spinup; shooterOnAt = t + aimT; }
+        const cold = shooterOnAt === null;
+        if (cold) { spinWait = cfg.spinup; shooterOnAt = t + aimT; }
         else spinWait = Math.max(0, shooterOnAt + cfg.spinup - (t + aimT));
-        T = aimT + spinWait + cfg.feedTime;
+        if (cfg.shotCall !== 'shoot') {
+          if (cold) launchPause = true;
+          if (launchPause) launchWait = LAUNCH_COLD_DELAY;
+        }
+        T = aimT + spinWait + launchWait + cfg.feedTime;
       } else if (s.type === 'wait') {
         T = Math.max(0, +s.s || 0);
       } else if (s.type === 'checkTip') {
@@ -626,7 +663,7 @@ function buildTimeline(routine, cfg) {
       }
       if (s.type === 'intakeOn') intake = true;
       if (s.type === 'intakeOff') intake = false;
-      seg = { i, type: s.type, t0: t, T, at, intake, spinWait, aimT, aimDh };
+      seg = { i, type: s.type, t0: t, T, at, intake, spinWait, aimT, aimDh, launchWait };
     }
     segs.push(seg);
     t += seg.T;
@@ -687,7 +724,7 @@ function motorsAtTime(routine, tl, t) {
     const local = t - seg.t0;
     if (seg.type === 'shoot' && local < seg.T) {
       m.shooter = true;
-      const f = local - seg.aimT - seg.spinWait;          // time into the feed
+      const f = local - seg.aimT - seg.spinWait - (seg.launchWait || 0);   // time into the feed
       if (f >= 0) m.feed = f < settings.feedTime * SHOOT_FEED_SHARE ? 'shoot' : 'back';
       break;
     }
@@ -696,10 +733,11 @@ function motorsAtTime(routine, tl, t) {
   return m;
 }
 // Which side intake leads when the robot drives in direction dir (degrees), at heading h.
-// Road Runner +y is the robot's left (pts[0]-pts[1] in robotPoly).
+// Left and right are as seen from behind the robot, looking toward the shooters.
 function leadSide(h, dir) {
-  if (Math.abs(angDiff(h + 90, dir)) <= 45) return 'left';
-  if (Math.abs(angDiff(h - 90, dir)) <= 45) return 'right';
+  const f = frontDeg(h);
+  if (Math.abs(angDiff(f + 90, dir)) <= 45) return 'left';
+  if (Math.abs(angDiff(f - 90, dir)) <= 45) return 'right';
   return null;
 }
 
@@ -708,7 +746,7 @@ function leadSide(h, dir) {
 // ============================================================================
 function checkRoutine(routine, cfg) {
   const msgs = [];
-  const L = cfg.len, W = cfg.wid, a = routine.alliance;
+  const [L, W] = rrSize(cfg), a = routine.alliance;
   const lz = FIELD.loading[a];
   const sideOk = poly => a === 'red' ? poly.every(q => q.x <= 0.5) : poly.every(q => q.x >= -0.5);
   const inField = poly => poly.every(q => Math.abs(q.x) <= HALF + 0.05 && Math.abs(q.y) <= HALF + 0.05);
@@ -799,12 +837,13 @@ function checkRoutine(routine, cfg) {
       on = true;
     }
   });
-  if (routine.steps.some(s => s.type === 'intakeOff'))
-    msgs.push(['info', 'Intake off needs Intake_auto_Stop() in Intake.java (not in the code yet).']);
   if (!AIM_EXISTS && routine.steps.some(aimOn))
-    msgs.push(['info', 'Camera aim needs an Aim_Auto() command in the robot code (not in the code yet).']);
+    msgs.push(['warn', 'Camera aim is checked on a shot, but Aim_Auto() is not in the robot code yet, so the auto will not compile. Uncheck camera aim.']);
   if (!TIP_EXISTS && checkIndex(routine) >= 0)
-    msgs.push(['info', 'Check tip needs an IsCellUp() command in the robot code (not in the code yet).']);
+    msgs.push(['warn', 'Check tip needs IsCellUp() in the robot code, which is not there yet, so the auto will not compile. Use it for planning only.']);
+  const paused = tlc.segs.filter(sg => sg.type === 'shoot' && sg.launchWait > 0).map(sg => sg.i + 1);
+  if (paused.length)
+    msgs.push(['info', `Launch_Auto pauses ${LAUNCH_COLD_DELAY} s before feeding on step${paused.length > 1 ? 's' : ''} ${paused.join(', ')}: after a shot that started with the flywheels off, the robot code keeps that pause for every later shot.`]);
 
   // End: PARK and time
   const end = robotPoly(poseBefore(routine, routine.steps.length), L, W);
@@ -859,7 +898,7 @@ function generateJava(routineIn, alliance, mode) {
     } else if (st.type === 'shoot') {
       if (aimOn(st)) lines.push(`.stopAndAdd(${AIM_CALL}) ${tag} camera aim at the upward CELL` +
         (AIM_EXISTS ? '' : ' (add Aim_Auto to the robot code)'));
-      lines.push(`.stopAndAdd(robot.actuatorcontrol.launchgamepeace.Shoot_Auto()) ${tag} shoot (feeder)`);
+      lines.push(`.stopAndAdd(${SHOT_CALLS[settings.shotCall] || SHOT_CALLS.launch}) ${tag} shoot`);
     } else if (st.type === 'shooterOn') {
       lines.push(`.stopAndAdd(robot.actuatorcontrol.launchgamepeace.Shooter_On_Auto()) ${tag} shooter on`);
     } else if (st.type === 'shooterOff') {
@@ -867,7 +906,7 @@ function generateJava(routineIn, alliance, mode) {
     } else if (st.type === 'intakeOn') {
       lines.push(`.stopAndAdd(robot.actuatorcontrol.intake.Intake_auto()) ${tag} intake on`);
     } else if (st.type === 'intakeOff') {
-      lines.push(`.stopAndAdd(robot.actuatorcontrol.intake.Intake_auto_Stop()) ${tag} intake off (add Intake_auto_Stop to Intake.java)`);
+      lines.push(`.stopAndAdd(robot.actuatorcontrol.intake.Intake_auto_Stop()) ${tag} intake off`);
     } else if (st.type === 'wait') {
       lines.push(`.waitSeconds(${Math.max(0, +st.s || 0)}) ${tag} wait`);
     }
@@ -907,7 +946,7 @@ ${notTipped}
   }
 
   const startText = describeStart(routine);
-  const saved = JSON.stringify({ v: 1, ...routineIn }, (k, v) => k.startsWith('_') ? undefined : v);
+  const saved = JSON.stringify({ ...routineIn, v: ROUTINE_V }, (k, v) => k.startsWith('_') ? undefined : v);
   return `package org.firstinspires.ftc.teamcode.autos;
 
 import com.acmerobotics.roadrunner.Pose2d;
@@ -925,7 +964,9 @@ import org.firstinspires.ftc.teamcode.drivetrain.MecanumDrive;
 // Coordinates: ${mode === 'field'
     ? 'field inches, origin at the field center, +x toward the blue wall, +y away from the audience.'
     : 'inches from the start pose, +x = Road Runner forward, +y = 90 deg counterclockwise from +x.'}
-// Road Runner heading points ${settings.shooter === 'back' ? 'out the back of the robot, away from the shooters' : 'the way the shooters face'}.
+// Road Runner heading (+x) points ${{ '+x': 'the way the shooters face', '-x': 'out the back of the robot, away from the shooters',
+  '-y': "out the robot's left side, the way the Pinpoint X arrow points; the shooters face Road Runner -y",
+  '+y': "out the robot's right side; the shooters face Road Runner +y" }[settings.shooter]}.
 @Autonomous(name="${cls}", group="Robot")
 public final class ${cls} extends LinearOpMode {
     @Override
@@ -938,6 +979,7 @@ public final class ${cls} extends LinearOpMode {
         waitForStart();
         /* -------------------------------------------------------------------------------------- */
 
+        drive.localizer.update();          // read the Pinpoint first, so moving the robot after INIT does not shift the start
         drive.localizer.setPose(beginPose);
 ${body}
     }
@@ -948,7 +990,7 @@ ${body}
 
 // Plain-language placement for the drive team
 function describeStart(routine) {
-  const s = routine.start, poly = robotPoly(s, settings.len, settings.wid);
+  const s = routine.start, poly = footprint(s);
   const walls = [];
   if (poly.some(q => q.x <= -HALF + 0.5)) walls.push('red alliance wall');
   if (poly.some(q => q.x >= HALF - 0.5)) walls.push('blue alliance wall');
@@ -965,7 +1007,7 @@ function describeStart(routine) {
 // App state, persistence, undo
 // ============================================================================
 const DEFAULT_SETTINGS = {
-  len: 18, wid: 18, shooter: 'back', keepIn: 3, keepOut: 1, spinup: 1.5, feedTime: 2.6, intakeTime: 0.2, aimTime: 0.5, aimRange: 20, tipTime: 0.3,
+  len: 18, wid: 18, shooter: '-y', shotCall: 'launch', keepIn: 3, keepOut: 1, spinup: 1.5, feedTime: 2.6, intakeTime: 0.2, aimTime: 0.5, aimRange: 20, tipTime: 0.3,
   maxVel: 50, accel: 50, decel: 30, maxAngVel: 180,
   driveSpeed: 30, driveFrame: 'field', snap: 1, coordMode: 'field', codeView: 'red', bgOpacity: 0.6,
 };
@@ -994,8 +1036,9 @@ function load() {
   try {
     const s = JSON.parse(localStorage.getItem('autonCreator.settings') || 'null');
     if (s) settings = { ...DEFAULT_SETTINGS, ...s };
+    if (!(settings.shooter in SHOOTER_OFF)) settings.shooter = '-y';   // the old back/front choice assumed -x
     const r = JSON.parse(localStorage.getItem('autonCreator.routine') || 'null');
-    if (r && r.start && Array.isArray(r.steps)) routine = r;
+    if (r && r.start && Array.isArray(r.steps)) routine = upgradeRoutine(r);
     syncEd();
     const bg = localStorage.getItem('autonCreator.bg');
     if (bg) setBg(bg, false);
@@ -1022,7 +1065,7 @@ function addStep(type) {
   let st;
   if (type === 'move') st = { type, x: r1(cursor.x), y: r1(cursor.y), h: r1(normDeg(cursor.h)) };
   else if (type === 'wait') st = { type, s: 0.5 };
-  else if (type === 'shoot') st = { type, aim: true };
+  else if (type === 'shoot') st = { type, aim: AIM_EXISTS };
   else st = { type };
   // A shot or intake step happens where the robot is. If the robot was driven away
   // from the last waypoint, add that waypoint first.
@@ -1094,7 +1137,7 @@ function snapToWall(wall) {
   const before = { ...cursor };
   const sq = Math.round(cursor.h / 90) * 90;
   if (Math.abs(angDiff(cursor.h, sq)) <= 5) cursor.h = normDeg(sq);
-  const ext = robotPoly(cursor, settings.len, settings.wid).map(q => q[w.axis]);
+  const ext = footprint(cursor).map(q => q[w.axis]);
   const edge = w.side < 0 ? Math.min(...ext) : Math.max(...ext);
   cursor[w.axis] = r1(cursor[w.axis] + w.side * HALF - edge);
   const dist = Math.hypot(cursor.x - before.x, cursor.y - before.y), turned = Math.abs(angDiff(before.h, cursor.h));
@@ -1129,7 +1172,7 @@ function intakeLead() {
   const from = sel && Math.hypot(sel.x - cursor.x, sel.y - cursor.y) < 0.05 ? poseBefore(ed, selected) : poseBefore(ed, i);
   if (Math.hypot(cursor.x - from.x, cursor.y - from.y) < 1) { notice('Drive the robot to where the move ends, then click Intake lead.'); draw(); return; }
   const dir = Math.atan2(cursor.y - from.y, cursor.x - from.x) / DEG;
-  const left = normDeg(dir - 90), right = normDeg(dir + 90);
+  const left = headingFor(dir - 90), right = headingFor(dir + 90);   // left or right intake facing dir
   const useLeft = Math.abs(angDiff(cursor.h, left)) <= Math.abs(angDiff(cursor.h, right));
   cursor.h = r1(useLeft ? left : right);
   notice(`A side intake now leads the drive to here. Heading ${cursor.h}°.`);
@@ -1266,20 +1309,24 @@ function drawField() {
 }
 
 function drawRobot(p, opts = {}) {
-  const L = settings.len, W = settings.wid;
-  const pts = robotPoly(p, L, W);
+  const L = settings.len;
+  const pts = footprint(p);
   poly(pts, opts.fill || 'rgba(242,178,51,.25)', opts.stroke || '#f2b233', opts.w || 2);
   const edge = (a, b) => { ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(b.x), sy(b.y)); ctx.stroke(); };
+  // The edge facing a direction, in degrees from Road Runner +x
+  const EDGE = { 0: [3, 0], 90: [0, 1], 180: [1, 2], 270: [2, 3] };
+  const edgeAt = d => EDGE[((Math.round(d / 90) * 90) % 360 + 360) % 360].map(k => pts[k]);
+  const off = shooterOff(), sides = { left: edgeAt(off + 90), right: edgeAt(off - 90) };
   // Intakes on both sides, bright green while running; the one leading the drive glows
   ctx.strokeStyle = opts.intake ? '#3fb950' : 'rgba(63,185,80,.45)'; ctx.lineWidth = opts.intake ? 4 : 2;
-  edge(pts[0], pts[1]); edge(pts[2], pts[3]);
+  edge(...sides.left); edge(...sides.right);
   if (opts.intake && opts.lead) {
-    const [a, b] = opts.lead === 'left' ? [pts[0], pts[1]] : [pts[2], pts[3]];
+    const [a, b] = sides[opts.lead];
     ctx.save(); ctx.strokeStyle = '#aff5b4'; ctx.lineWidth = 8; ctx.shadowColor = '#3fb950'; ctx.shadowBlur = 12;
     edge(a, b); ctx.restore();
   }
   // Front (shooter) edge, orange while the flywheels are on
-  const fr = settings.shooter === 'back' ? [pts[1], pts[2]] : [pts[0], pts[3]];
+  const fr = edgeAt(off);
   ctx.strokeStyle = opts.shooter ? '#ff7b54' : (opts.frontColor || '#ffffff'); ctx.lineWidth = opts.shooter ? 5 : 3;
   edge(fr[0], fr[1]);
   const c = Math.cos(frontDeg(p.h) * DEG), s = Math.sin(frontDeg(p.h) * DEG);
@@ -1477,9 +1524,10 @@ function renderSteps() {
       sub = `<input type="number" step="0.1" min="0" data-i="${i}" data-k="s" value="${st.s}"> s`;
     } else if (st.type === 'shoot') {
       const inf = shotInfo(ed, poseBefore(ed, i), settings.shooter, i);
-      sub = `<label class="chk"><input type="checkbox" data-i="${i}" data-k="aim" ${aimOn(st) ? 'checked' : ''}> camera aim</label>
+      sub = `<label class="chk"><input type="checkbox" data-i="${i}" data-k="aim" ${aimOn(st) ? 'checked' : ''}> camera aim${AIM_EXISTS ? '' : ' (needs Aim_Auto, not in the robot code yet)'}</label>
         ${inf.dist.toFixed(0)} in to CELL, planned aim off ${Math.abs(inf.err).toFixed(0)}&deg;` +
-        (seg && seg.spinWait > 0.05 ? `, waits ${seg.spinWait.toFixed(1)} s for spin-up` : '');
+        (seg && seg.spinWait > 0.05 ? `, waits ${seg.spinWait.toFixed(1)} s for spin-up` : '') +
+        (seg && seg.launchWait > 0 ? `, then ${seg.launchWait.toFixed(0)} s Launch_Auto pause` : '');
     } else if (st.type === 'checkTip') {
       sub = `Camera checks which CELL of our HIVE is up, then runs one branch`;
     }
@@ -1537,7 +1585,6 @@ function renderCode() {
   $('fileHint').innerHTML = `Save as <code>TeamCode/src/main/java/org/firstinspires/ftc/teamcode/autos/${cls}.java</code>`;
   const msgs = [];
   if (EXISTING_AUTOS.includes(cls)) msgs.push(['warn', `${cls}.java already exists in autos/. Saving over it replaces that auto. Change the name to keep both.`]);
-  if (allSteps(routine).some(s => s.type === 'intakeOff')) msgs.push(['warn', 'Uses Intake_auto_Stop(), which is not in Intake.java yet, so this will not compile until it is added.']);
   if (!TIP_EXISTS && checkIndex(routine) >= 0) msgs.push(['warn', `Uses ${TIP_CALL('...')} for Check tip, which is not in the robot code yet, so this will not compile until it is added.`]);
   if (!AIM_EXISTS && allSteps(routine).some(aimOn)) msgs.push(['warn', `Uses ${AIM_CALL} for camera aim, which is not in the robot code yet, so this will not compile until it is added. Uncheck camera aim on the shots to leave it out.`]);
   $('codeMsgs').innerHTML = msgs.map(([k, t]) => `<li class="${k}">${t}</li>`).join('');
@@ -1556,7 +1603,7 @@ function renderHeader() {
 }
 
 function renderSettings() {
-  $('sLen').value = settings.len; $('sWid').value = settings.wid; $('sShooter').value = settings.shooter;
+  $('sLen').value = settings.len; $('sWid').value = settings.wid; $('sShooter').value = settings.shooter; $('sShotCall').value = settings.shotCall;
   $('sKeepIn').value = settings.keepIn; $('sKeepOut').value = settings.keepOut;
   $('sSpin').value = settings.spinup; $('sFeed').value = settings.feedTime; $('sIntake').value = settings.intakeTime;
   $('sAimT').value = settings.aimTime; $('sAimR').value = settings.aimRange; $('sTip').value = settings.tipTime;
@@ -1673,9 +1720,9 @@ canvas.addEventListener('pointerdown', e => {
       snapshot(); drag = { kind: 'step', i };
     }
   }
-  if (!drag && polyContains(robotPoly(cursor, settings.len, settings.wid), m)) {
+  if (!drag && polyContains(footprint(cursor), m)) {
     drag = { kind: 'cursor', dx: cursor.x - m.x, dy: cursor.y - m.y };
-  } else if (!drag && polyContains(robotPoly(routine.start, settings.len, settings.wid), m)) {
+  } else if (!drag && polyContains(footprint(routine.start), m)) {
     snapshot(); drag = { kind: 'start', dx: routine.start.x - m.x, dy: routine.start.y - m.y };
   } else if (!drag && touch) {
     // No double-click on a touchscreen: a touch on open field puts the robot there, and the drag goes on from it
@@ -1692,7 +1739,7 @@ canvas.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.pid) return;
   const m = mousePos(e);
   if (drag.kind === 'rotate') {
-    cursor.h = normDeg(snapA(frontDeg(Math.atan2(m.y - cursor.y, m.x - cursor.x) / DEG)));
+    cursor.h = normDeg(snapA(headingFor(Math.atan2(m.y - cursor.y, m.x - cursor.x) / DEG)));
   } else if (drag.kind === 'cursor') {
     cursor.x = snapV(m.x + drag.dx); cursor.y = snapV(m.y + drag.dy);
   } else if (drag.kind === 'step') {
@@ -1839,7 +1886,7 @@ $('btnNew').onclick = () => {
   snapshot(); routine = newRoutine(routine.alliance); branch = 'main'; syncEd(); cursor = { ...routine.start }; selected = -1; changed();
 };
 $('btnSave').onclick = () => download(`${className(routine, routine.alliance).replace(/^(Red|Blue)/, '')}.json`,
-  JSON.stringify({ v: 1, ...routine }, (k, v) => k.startsWith('_') ? undefined : v, 2));
+  JSON.stringify({ ...routine, v: ROUTINE_V }, (k, v) => k.startsWith('_') ? undefined : v, 2));
 $('btnOpen').onclick = () => $('fileOpen').click();
 $('fileOpen').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -1851,9 +1898,9 @@ $('fileOpen').onchange = async e => {
     obj = JSON.parse(m ? m[1] : txt);
     if (!obj.start || !Array.isArray(obj.steps)) throw new Error('not a routine');
     snapshot();
-    routine = { name: obj.name || 'Auto', alliance: obj.alliance === 'blue' ? 'blue' : 'red',
+    routine = upgradeRoutine({ v: obj.v, name: obj.name || 'Auto', alliance: obj.alliance === 'blue' ? 'blue' : 'red',
       upCell: obj.upCell || DEFAULT_UP[obj.alliance === 'blue' ? 'blue' : 'red'], start: obj.start, steps: obj.steps,
-      ...(Array.isArray(obj.tipped) ? { tipped: obj.tipped } : {}) };
+      ...(Array.isArray(obj.tipped) ? { tipped: obj.tipped } : {}) });
     branch = 'main'; syncEd();
     selected = -1; cursor = poseBefore(ed, ed.steps.length); changed();
   } catch (err) {
@@ -1883,6 +1930,7 @@ bindNum('sKeepIn', 'keepIn'); bindNum('sKeepOut', 'keepOut'); bindNum('sAimT', '
 bindNum('sLen', 'len'); bindNum('sWid', 'wid'); bindNum('sSpin', 'spinup'); bindNum('sFeed', 'feedTime'); bindNum('sIntake', 'intakeTime');
 bindNum('sVel', 'maxVel'); bindNum('sAcc', 'accel'); bindNum('sDec', 'decel'); bindNum('sAng', 'maxAngVel'); bindNum('sDrive', 'driveSpeed');
 $('sShooter').onchange = e => { settings.shooter = e.target.value; changed(); };
+$('sShotCall').onchange = e => { settings.shotCall = e.target.value; changed(); };
 $('sFrame').onchange = e => { settings.driveFrame = e.target.value; persist(); renderPadFrame(); };
 $('sSnap').onchange = e => { settings.snap = +e.target.value; persist(); };
 $('sBgOp').oninput = e => { settings.bgOpacity = +e.target.value; persist(); draw(); };
