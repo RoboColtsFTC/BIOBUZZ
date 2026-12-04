@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 
 import org.firstinspires.ftc.teamcode.Actuation.ActuatorControl.Actuators;
 import org.firstinspires.ftc.teamcode.Actuation.Actuators.ContinuousMotor;
+import org.firstinspires.ftc.teamcode.Robot;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
@@ -32,6 +33,12 @@ public class LaunchGamePeace {
 
     // Records the launch motor speeds during each shot (see ShotLogger).
     private final ShotLogger shotLogger;
+
+    // Picks the flywheel speeds from the camera range (see ShotTable).
+    public final ShotTable shotTable = new ShotTable();
+    // Flywheel speeds in use (velocity control). 0 = not chosen yet.
+    private double nectarRPM = 0;
+    private double pollenRPM = 0;
 
     public LaunchGamePeace(LinearOpMode opmode, Actuators actuators, ActuatorControl.Params param) {
         this.opmode = opmode;
@@ -161,6 +168,11 @@ public class LaunchGamePeace {
             LaunchMotorState = State.STOP;
         }
 
+        // Range to our goal for the shot table. AprilTag.run() updates TagData each loop.
+        if (Robot.TagData != null) {
+            shotTable.update(Robot.TagData);
+        }
+
         // LaunchGamePeace_run() already calls LaunchMotors_run(). It used to be called
         // here a second time, which ramped the flywheels twice per loop in teleop.
         LaunchGamePeace_run();
@@ -175,6 +187,12 @@ public class LaunchGamePeace {
             opmode.telemetry.addData("Nectar PIDF", actuators.LaunchMotor_One.GetVelocityPIDF());
             opmode.telemetry.addData("Pollen PIDF", actuators.LaunchMotor_Two.GetVelocityPIDF());
         }
+        opmode.telemetry.addData("Shot range", !shotTable.hasRange() ? "no lock"
+                : String.format(java.util.Locale.US, "%.1f in (%s)", shotTable.range(),
+                        shotTable.isLocked() ? "LOCKED" : "holding last lock"));
+        opmode.telemetry.addData("Shot RPM", "Nectar %.0f, Pollen %.0f (%s)", nectarRPM, pollenRPM,
+                shotTable.speeds() != null ? "table" : "fixed");
+        opmode.telemetry.addData("Shot table file", ShotTable.fileStatus);
         opmode.telemetry.addData("Feed vel", actuators.FeedMotor.GetVelocity());
 
         opmode.telemetry.addData("Nectar Pow", actuators.LaunchMotor_One.GetPower());
@@ -201,8 +219,17 @@ public class LaunchGamePeace {
         ContinuousMotor nectar = actuators.LaunchMotor_One;
         ContinuousMotor pollen = actuators.LaunchMotor_Two;
         if (ActuatorControl.LAUNCH_VELOCITY_CONTROL) {
-            nectar.SetVelocityRPM(param.Nectar_Target_RPM);
-            pollen.SetVelocityRPM(param.Pollen_Target_RPM);
+            // Follow the shot table until a shot starts, then hold those speeds for the
+            // whole shot so the target doesn't move while balls go through. With no table
+            // answer (no rows, no lock, or ShotTable.ENABLED off) use the fixed RPMs.
+            boolean shooting = state != State.SEQCOMPLETE && nectarRPM > 0;
+            if (!shooting) {
+                double[] table = shotTable.speeds();
+                nectarRPM = table != null ? table[0] : param.Nectar_Target_RPM;
+                pollenRPM = table != null ? table[1] : param.Pollen_Target_RPM;
+            }
+            nectar.SetVelocityRPM(nectarRPM);
+            pollen.SetVelocityRPM(pollenRPM);
             nectar.SetVelocityRamp(param.Launch_RampUp_RPMps, param.Launch_RampDown_RPMps);
             pollen.SetVelocityRamp(param.Launch_RampUp_RPMps, param.Launch_RampDown_RPMps);
             if (param.Launch_Use_Custom_PIDF) {
