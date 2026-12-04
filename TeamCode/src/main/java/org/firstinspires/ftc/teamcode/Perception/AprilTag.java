@@ -74,8 +74,8 @@ public class AprilTag {
     //   6. Dashboard changes are lost on restart: type the final
     //      numbers in below and commit them.
     public static boolean MANUAL_EXPOSURE = true;
-    public static int EXPOSURE_MS = 3;   // tuned at school 2026-11-05
-    public static int GAIN = 100;
+    public static int EXPOSURE_MS = 6;   // tuned at school 2026-11-05
+    public static int GAIN = 60;
 
     // ---------------- Camera calibration (lens intrinsics) ----------------
     // The lens calibration only fits one resolution, so the camera runs at
@@ -227,12 +227,12 @@ public class AprilTag {
                 .setCameraResolution(new Size(CAMERA_WIDTH, CAMERA_HEIGHT)) // must match the calibration
                 .setStreamFormat(VisionPortal.StreamFormat.MJPEG) // Set stream format to MJPEG for higher FPS
 
-                //.enableLiveView(true) // Enable live view on Robot Controller screen
-                //.setAutoStopLiveView(true) // Automatically stop live view when OpMode is stopped
+//                .enableLiveView(true) // Enable live view on Robot Controller screen
+//                .setAutoStopLiveView(true) // Automatically stop live view when OpMode is stopped
                 .addProcessor(aprilTag)    // Set and enable the processor.
                 .build(); // Build the VisionPortal
 
-        //FtcDashboard.getInstance().startCameraStream(visionPortal, 0);
+//        FtcDashboard.getInstance().startCameraStream(visionPortal, 0);
     }   // end method initAprilTag()
 
     // Sends exposure and gain to the camera once it is streaming,
