@@ -31,7 +31,7 @@ public class ActuatorControl {
 
     }
     // true = record each shot to the shot log, false = don't log.
-    public static boolean SHOT_LOGGER_ENABLED = true;
+    public static boolean SHOT_LOGGER_ENABLED = false;
     
     public Actuators actuators = new Actuators();
 
