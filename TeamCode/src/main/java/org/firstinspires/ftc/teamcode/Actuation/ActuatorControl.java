@@ -129,9 +129,12 @@ public class ActuatorControl {
         // Shoot anyway after this long (ms), so a bad encoder can't block shooting.
         public double Spinup_Timeout_ms = 2000;
 
-        public double FlowerRamp_First =0 ;
-        public double FlowerRamp_Second=90;
+        public double FlowerRamp_First=60;
+        public double FlowerRamp_Second=80;
+        public double FlowerRamp_Third=50+120;
         public double FlowerRampMaxAngle=300;
+        public double Offset1=60;
+        public double Offset2=-10;
     }
 
     public static GoBuildaPWMLight LockIndicator1, LockIndicator2, SpindexerStateIndicator2;
@@ -167,7 +170,7 @@ public class ActuatorControl {
         intake = new Intake(this.opmode, actuators,launchgamepeace,param);
         flowerramp = new FlowerRamp(this.opmode,actuators, launchgamepeace, param);
 
-        actuators.FlowerRamp = new DualAngleServo(hardwaremap,"FlowerRamp_Left","FlowerRamp_Right",param.FlowerRamp_First,param.FlowerRamp_Second,param.FlowerRampMaxAngle);
+        actuators.FlowerRamp = new DualAngleServo(hardwaremap,"FlowerRamp_Left","FlowerRamp_Right",param.FlowerRamp_First,param.FlowerRamp_Second,param.FlowerRamp_Third,param.FlowerRampMaxAngle, param.Offset1, param.Offset2);
 
 //        LockIndicator1= new GoBuildaPWMLight(hardwaremap,"light1");
 //        LockIndicator2= new GoBuildaPWMLight(hardwaremap,"light2");
