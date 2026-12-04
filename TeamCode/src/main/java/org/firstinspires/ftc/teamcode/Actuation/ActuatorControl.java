@@ -172,7 +172,8 @@ public class ActuatorControl {
 
         actuators.FlowerRamp = new DualAngleServo(hardwaremap,"FlowerRamp_Left","FlowerRamp_Right",param.FlowerRamp_First,param.FlowerRamp_Second,param.FlowerRamp_Third,param.FlowerRampMaxAngle, param.Offset1, param.Offset2);
 
-//        LockIndicator1= new GoBuildaPWMLight(hardwaremap,"light1");
+        // Aim light: Expansion Hub servo port 3, named "light1" in the robot configuration.
+        LockIndicator1= new GoBuildaPWMLight(hardwaremap,"light1");
 //        LockIndicator2= new GoBuildaPWMLight(hardwaremap,"light2");
 //        SpindexerStateIndicator2= new GoBuildaPWMLight(hardwaremap,"light3");
     }

@@ -17,6 +17,7 @@ import com.qualcomm.robotcore.hardware.Gamepad;
 
 
 import org.firstinspires.ftc.teamcode.Actuation.ActuatorControl;
+import org.firstinspires.ftc.teamcode.LightsandIndicators.GoBuildaPWMLight;
 import org.firstinspires.ftc.teamcode.Perception.AprilTagData;
 
 @Config
@@ -40,6 +41,8 @@ public class Drivetrain {
 
     Gamepad driver;
     public static double ApirlTagRotationGain=2;
+    // Aim light: green when our goal's bearing is within this many degrees of straight ahead.
+    public static double AimTolerance_deg = 3;
     public boolean isfeildDrive =true;  // set true for feild orentated driving control.
 
     public static double headingAngle=0;
@@ -111,6 +114,19 @@ public class Drivetrain {
 //            ActuatorControl.LockIndicator.SetColor(0);
 //        }
 //
+        // Aim light: yellow = our upright goal is in view, green = aimed at it
+        // (bearing within AimTolerance_deg), off = our goal not in view.
+        boolean ourGoalSeen = TagData.red
+                ? TagData.detectionState.isRedGoalAprilTagDetected
+                : TagData.detectionState.isBlueGoalAprilTagDetected;
+        double goalBearing = TagData.red ? TagData.Red.Bearing : TagData.Blue.Bearing;
+        boolean aimed = ourGoalSeen && Math.abs(goalBearing) <= AimTolerance_deg;
+        if (ActuatorControl.LockIndicator1 != null) {
+            ActuatorControl.LockIndicator1.SetColor(aimed ? GoBuildaPWMLight.GREEN
+                    : ourGoalSeen ? GoBuildaPWMLight.YELLOW : GoBuildaPWMLight.OFF);
+        }
+        opMode.telemetry.addData("Aim light", aimed ? "GREEN (aimed)" : ourGoalSeen ? "YELLOW (goal seen)" : "off");
+
         dashboard =  FtcDashboard.getInstance();
         TelemetryPacket packet = new TelemetryPacket();
 
@@ -132,7 +148,10 @@ public class Drivetrain {
 //
 //       } else
 
-        if ((driver.right_trigger>.5) &&  TagData.detectionState.isAnyTagDetected){
+        // Auto-aim only when our goal is in view (ourGoalSeen, above). It used to turn on for
+        // any tag, so the upside-down CELL or the other alliance's tags took the turn stick
+        // away with nothing to aim at (our goal's bearing reads 0 when it isn't seen).
+        if ((driver.right_trigger>.5) && ourGoalSeen){
                 thetaPower=drive.RotateTwardsGoal();
 //               thetaPower = controller.calculate(headingAngle, AprilTagBearing) * ApirlTagRotationGain;
                opMode.telemetry.addData("IMU Reading", "%5.1f inches", AprilTagBearing);
