@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shot Log Viewer</title>
+<!-- Served by ShotLogViewer.java at http://192.168.43.1:8080/shots
+     Self-contained on purpose: the robot's Wi-Fi has no internet, so no CDN libraries. -->
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2430; --muted: #6b7380; --grid: #e3e6eb;
+    --border: #d6dae0;
+    --nectar: #d9622b; --pollen: #2b6fd9; --feed: #2a9d5c; --batt: #8a5cd1; --total: #3b4250;
+    --band-start: rgba(240, 180, 40, .13); --band-wait: rgba(42, 157, 92, .12);
+    --band-requeue: rgba(220, 60, 60, .13); --band-stop: rgba(120, 120, 120, .12);
+    --band-tail: rgba(120, 120, 120, .05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1c2027; --text: #e6e9ee; --muted: #949cab; --grid: #2c323c;
+      --border: #333a45;
+      --nectar: #f08a50; --pollen: #5b9bf5; --feed: #4cc483; --batt: #b08cf0; --total: #d6dae2;
+      --band-start: rgba(240, 180, 40, .14); --band-wait: rgba(76, 196, 131, .12);
+      --band-requeue: rgba(240, 90, 90, .15); --band-stop: rgba(180, 180, 180, .10);
+      --band-tail: rgba(180, 180, 180, .04);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+           border-bottom: 1px solid var(--border); background: var(--panel); }
+  h1 { font-size: 17px; margin: 0 8px 0 0; }
+  label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  select, button { font: inherit; color: var(--text); background: var(--bg);
+                   border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+  button { cursor: pointer; }
+  main { padding: 12px 16px 24px; max-width: 1300px; margin: 0 auto; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+          padding: 8px 10px 4px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; margin: 2px 0 4px; color: var(--muted); font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+  .sw.dash { border-top-style: dashed; }
+  .sw.box { height: 10px; border: 0; }
+  canvas { display: block; width: 100%; cursor: crosshair; }
+  table.pidf { border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+  table.pidf th, table.pidf td { padding: 3px 14px 3px 0; text-align: right; }
+  table.pidf th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  table.pidf td:first-child, table.pidf th:first-child { text-align: left; }
+  table.pidf tr.cmp td { color: var(--muted); font-size: 12px; }
+  table.pidf .diff { background: var(--band-start); border-radius: 4px; font-weight: 600; }
+  .note { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .note.warn { color: var(--nectar); }
+  #msg { color: var(--muted); padding: 30px 0; text-align: center; }
+  #readout { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--border);
+             border-radius: 6px; padding: 6px 8px; font-size: 12px; font-variant-numeric: tabular-nums;
+             box-shadow: 0 2px 8px rgba(0,0,0,.15); display: none; white-space: nowrap; z-index: 5; }
+  a { color: var(--pollen); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shot Log Viewer</h1>
+  <label>Shot <select id="file"></select></label>
+  <label>Compare with <select id="cmp"><option value="">(none)</option></select></label>
+  <label><input type="checkbox" id="auto" checked> Auto-load newest</label>
+  <button id="refresh">Refresh</button>
+  <a id="dl" href="#">Download CSV</a>
+</header>
+<main>
+  <div id="msg">Loading…</div>
+  <div id="view" style="display:none">
+    <div class="stats" id="stats"></div>
+    <div class="card" id="pidf-card">
+      <h2>Velocity PIDF (what the hub was using)</h2>
+      <div id="pidf"></div>
+    </div>
+    <div class="card">
+      <h2>Flywheel speed (RPM)</h2>
+      <div class="legend" id="leg-rpm"></div>
+      <canvas id="c-rpm" height="320"></canvas>
+    </div>
+    <div class="card">
+      <h2>Commanded power (−1 to 1, what the code sends)</h2>
+      <div class="legend" id="leg-pwr"></div>
+      <canvas id="c-pwr" height="200"></canvas>
+    </div>
+    <div class="card elec">
+      <h2>Motor current (A)</h2>
+      <div class="legend" id="leg-amp"></div>
+      <canvas id="c-amp" height="200"></canvas>
+    </div>
+    <div class="card elec">
+      <h2>Electrical power = battery V × current (W)</h2>
+      <div class="legend" id="leg-watt"></div>
+      <canvas id="c-watt" height="220"></canvas>
+    </div>
+    <div class="card elec-missing" style="display:none">
+      <h2>Current and power</h2>
+      <div class="legend">This log has no current columns. It was recorded before current logging was added, or with ShotLogger.LOG_CURRENT off.</div>
+    </div>
+    <div class="card">
+      <h2>Battery (V)</h2>
+      <canvas id="c-bat" height="120"></canvas>
+    </div>
+  </div>
+</main>
+<div id="readout"></div>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var css = function (name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); };
+
+  var files = [];          // [{name,size,time}]
+  var cur = null, cmp = null;   // parsed logs
+  var hoverT = null;
+  var curSize = -1;     // size of the shown file, to reload it while it is still being written
+  var charts = [];
+
+  // ---------- data ----------
+  function parseCsv(text) {
+    var lines = text.trim().split(/\r?\n/);
+    var head = lines[0].split(",");
+    var cols = {};
+    head.forEach(function (h) { cols[h] = []; });
+    for (var i = 1; i < lines.length; i++) {
+      var parts = lines[i].split(",");
+      if (parts.length < head.length) continue;   // partial last line
+      head.forEach(function (h, j) {
+        var v = parts[j];
+        cols[h].push(h === "state" || h === "start_state" ? v : (v === "" ? NaN : parseFloat(v)));
+      });
+    }
+    if (cols.nectar_watts) {
+      // total electrical power of the three motors
+      cols.total_watts = cols.nectar_watts.map(function (v, i) {
+        return v + (cols.pollen_watts[i] || 0) + (cols.feed_watts[i] || 0);
+      });
+    }
+    return cols;
+  }
+  function hasElec(d) { return !!(d && d.nectar_amps && d.nectar_amps.some(isFinite)); }
+
+  function getJson(url) { return fetch(url, { cache: "no-store" }).then(function (r) { return r.json(); }); }
+  function getText(url) {
+    return fetch(url, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error(r.status + " " + r.statusText);
+      return r.text();
+    });
+  }
+  function fileUrl(name) { return "/shots/file?name=" + encodeURIComponent(name); }
+
+  function prettyName(f) {
+    var m = /shot_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/.exec(f.name);
+    return m ? (m[2] + "/" + m[3] + " " + m[4] + ":" + m[5] + ":" + m[6]) : f.name;
+  }
+
+  function loadList(selectNewest) {
+    return getJson("/shots/list").then(function (list) {
+      var before = files.length ? files[0].name : null;
+      files = list;
+      var sel = $("file"), csel = $("cmp");
+      var keep = sel.value, keepC = csel.value;
+      sel.innerHTML = ""; csel.innerHTML = '<option value="">(none)</option>';
+      files.forEach(function (f) {
+        var o = document.createElement("option"); o.value = f.name; o.textContent = prettyName(f);
+        sel.appendChild(o); csel.appendChild(o.cloneNode(true));
+      });
+      if (!files.length) {
+        $("view").style.display = "none";
+        $("msg").style.display = "";
+        $("msg").textContent = "No shot logs yet. Take a shot with ShotLogger.ENABLED on, then press Refresh.";
+        return;
+      }
+      var newest = files[0].name;
+      if ((selectNewest || $("auto").checked) && newest !== before) sel.value = newest;
+      else if (keep && files.some(function (f) { return f.name === keep; })) sel.value = keep;
+      if (keepC) csel.value = keepC;
+      var shown = files.filter(function (f) { return f.name === sel.value; })[0];
+      if (sel.value !== (cur && cur.name) || (shown && shown.size !== curSize)) {
+        curSize = shown ? shown.size : -1;
+        return loadShot();
+      }
+    }).catch(function (e) {
+      $("msg").style.display = ""; $("msg").textContent = "Could not reach the robot: " + e.message;
+    });
+  }
+
+  function loadShot() {
+    var name = $("file").value, cname = $("cmp").value;
+    $("dl").href = fileUrl(name) + "&download=1";
+    return Promise.all([getText(fileUrl(name)), cname ? getText(fileUrl(cname)) : Promise.resolve(null)])
+      .then(function (res) {
+        cur = parseCsv(res[0]); cur.name = name;
+        cmp = res[1] ? parseCsv(res[1]) : null; if (cmp) cmp.name = cname;
+        $("msg").style.display = "none"; $("view").style.display = "";
+        renderStats(); renderPidf(); renderLegends(); drawAll();
+      }).catch(function (e) {
+        $("msg").style.display = ""; $("msg").textContent = "Could not load " + name + ": " + e.message;
+      });
+  }
+
+  // ---------- stats ----------
+  function isFeeding(d, i) {
+    return d.state[i] === "WAIT" || (d.state[i] === "START" && d.start_state[i] === "WAIT");
+  }
+  function summarize(d) {
+    var n = d.t_ms.length, s = { dur: n ? d.t_ms[n - 1] : 0 };
+    s.minN = Infinity; s.minP = Infinity; s.feed = null; s.batMin = Infinity; s.setN = 0; s.setP = 0;
+    var iN = -1, iP = -1;
+    for (var i = 0; i < n; i++) {
+      // first moment the feeder actually turns (the CSV logs power as a positive number)
+      if (s.feed === null && Math.abs(d.feed_power[i]) > 0.05) s.feed = d.t_ms[i];
+      if (isFeeding(d, i)) {
+        if (d.nectar_rpm[i] < s.minN) { s.minN = d.nectar_rpm[i]; iN = i; }
+        if (d.pollen_rpm[i] < s.minP) { s.minP = d.pollen_rpm[i]; iP = i; }
+        s.setN = Math.max(s.setN, d.nectar_set_rpm[i] || 0); s.setP = Math.max(s.setP, d.pollen_set_rpm[i] || 0);
+      }
+      if (!isNaN(d.battery_v[i])) s.batMin = Math.min(s.batMin, d.battery_v[i]);
+    }
+    // recovery: time from the lowest point back up to 98% of the setpoint
+    function recovery(iMin, key, set) {
+      if (iMin < 0 || !(set > 0)) return null;
+      for (var j = iMin; j < n; j++) if (d[key][j] >= 0.98 * set) return d.t_ms[j] - d.t_ms[iMin];
+      return Infinity;
+    }
+    // peak total power and energy used (area under the total-power curve)
+    s.peakW = null; s.energy = null; s.peakA = null;
+    if (hasElec(d)) {
+      s.peakW = 0; s.energy = 0; s.peakA = 0;
+      for (var k = 0; k < n; k++) {
+        var w = d.total_watts[k];
+        if (isFinite(w)) s.peakW = Math.max(s.peakW, w);
+        var a = (d.nectar_amps[k] || 0) + (d.pollen_amps[k] || 0) + (d.feed_amps[k] || 0);
+        s.peakA = Math.max(s.peakA, a);
+        if (k > 0 && isFinite(w) && isFinite(d.total_watts[k - 1]))
+          s.energy += 0.5 * (w + d.total_watts[k - 1]) * (d.t_ms[k] - d.t_ms[k - 1]) / 1000;
+      }
+    }
+    s.recN = recovery(iN, "nectar_rpm", s.setN); s.recP = recovery(iP, "pollen_rpm", s.setP);
+    return s;
+  }
+  function renderStats() {
+    var s = summarize(cur), c = cmp ? summarize(cmp) : null;
+    function fmt(v, dp) { return isFinite(v) ? v.toFixed(dp || 0) : "–"; }
+    function rec1(v) { return v === null ? "–" : v === Infinity ? "never" : fmt(v) + " ms"; }
+    function rec(x) { return rec1(x.recN) + " / " + rec1(x.recP); }
+    function drop(min, set) { return set > 0 && isFinite(min) ? " (" + fmt(100 * (set - min) / set, 0) + "% dip)" : ""; }
+    var items = [
+      ["Log length", fmt(s.dur) + " ms", c && fmt(c.dur) + " ms"],
+      ["Feeder starts at", s.feed === null ? "–" : fmt(s.feed) + " ms", c && (c.feed === null ? "–" : fmt(c.feed) + " ms")],
+      ["Nectar min while feeding", fmt(s.minN) + drop(s.minN, s.setN), c && fmt(c.minN) + drop(c.minN, c.setN)],
+      ["Pollen min while feeding", fmt(s.minP) + drop(s.minP, s.setP), c && fmt(c.minP) + drop(c.minP, c.setP)],
+      ["Recovery to 98% (N / P)", rec(s), c && rec(c)],
+      ["Battery low", fmt(s.batMin, 2) + " V", c && fmt(c.batMin, 2) + " V"]
+    ];
+    if (s.peakW !== null) {
+      function e(x) { return x && x.peakW !== null; }
+      items.push(["Peak current (all 3)", fmt(s.peakA, 1) + " A", c && (e(c) ? fmt(c.peakA, 1) + " A" : "–")]);
+      items.push(["Peak power (all 3)", fmt(s.peakW, 0) + " W", c && (e(c) ? fmt(c.peakW, 0) + " W" : "–")]);
+      items.push(["Energy used", fmt(s.energy, 0) + " J", c && (e(c) ? fmt(c.energy, 0) + " J" : "–")]);
+    }
+    $("stats").innerHTML = items.map(function (it) {
+      return '<div class="stat"><div class="k">' + it[0] + '</div><div class="v">' + it[1] + '</div>' +
+        (it[2] ? '<div class="k">compare: ' + it[2] + '</div>' : '') + '</div>';
+    }).join("");
+  }
+
+  // ---------- PIDF ----------
+  var WHEELS = [["Nectar", "nectar"], ["Pollen", "pollen"]], TERMS = ["p", "i", "d", "f"];
+  function hasPidf(d) { return !!(d && d.nectar_p && d.nectar_p.some(isFinite)); }
+  // PIDF at the start of the log, plus any terms that changed during it
+  function pidfOf(d) {
+    var out = {}, changed = [];
+    WHEELS.forEach(function (w) {
+      TERMS.forEach(function (t) {
+        var col = d[w[1] + "_" + t], first = NaN;
+        for (var i = 0; i < col.length; i++) {
+          if (!isFinite(col[i])) continue;
+          if (isNaN(first)) first = col[i];
+          else if (col[i] !== first) {
+            changed.push(w[0] + " " + t.toUpperCase() + " " + first + " → " + col[i] + " at " + d.t_ms[i] + " ms");
+            break;
+          }
+        }
+        out[w[1] + "_" + t] = first;
+      });
+    });
+    out.changed = changed;
+    return out;
+  }
+  function renderPidf() {
+    if (!hasPidf(cur)) {
+      $("pidf").innerHTML = '<div class="note">This log has no PIDF columns. It was recorded before PIDF logging was added.</div>';
+      return;
+    }
+    var a = pidfOf(cur), b = hasPidf(cmp) ? pidfOf(cmp) : null;
+    function v(x) { return isFinite(x) ? String(x) : "–"; }
+    var html = '<table class="pidf"><tr><th></th><th>P</th><th>I</th><th>D</th><th>F</th></tr>';
+    WHEELS.forEach(function (w) {
+      html += "<tr><td>" + w[0] + "</td>";
+      TERMS.forEach(function (t) {
+        var k = w[1] + "_" + t, diff = b && a[k] !== b[k];
+        html += '<td' + (diff ? ' class="diff" title="different from the compare shot"' : '') + '>' + v(a[k]) + '</td>';
+      });
+      html += "</tr>";
+      if (b) {
+        html += '<tr class="cmp"><td>compare</td>' + TERMS.map(function (t) { return "<td>" + v(b[w[1] + "_" + t]) + "</td>"; }).join("") + "</tr>";
+      }
+    });
+    html += "</table>";
+    if (cmp && !b) html += '<div class="note">The compare shot has no PIDF columns.</div>';
+    if (b && WHEELS.every(function (w) { return TERMS.every(function (t) { return a[w[1] + "_" + t] === b[w[1] + "_" + t]; }); }))
+      html += '<div class="note">Same PIDF as the compare shot.</div>';
+    a.changed.forEach(function (c) { html += '<div class="note warn">PIDF changed during this shot: ' + c + '</div>'; });
+    $("pidf").innerHTML = html;
+  }
+
+  // ---------- chart definitions ----------
+  function series() {
+    return {
+      rpm: [
+        { key: "nectar_rpm", label: "Nectar measured", color: "--nectar" },
+        { key: "nectar_set_rpm", label: "Nectar setpoint", color: "--nectar", dash: true },
+        { key: "pollen_rpm", label: "Pollen measured", color: "--pollen" },
+        { key: "pollen_set_rpm", label: "Pollen setpoint", color: "--pollen", dash: true }
+      ],
+      pwr: [
+        { key: "nectar_power", label: "Nectar power", color: "--nectar" },
+        { key: "pollen_power", label: "Pollen power", color: "--pollen" },
+        { key: "feed_power", label: "Feeder power", color: "--feed" }
+      ],
+      amp: [
+        { key: "nectar_amps", label: "Nectar", color: "--nectar" },
+        { key: "pollen_amps", label: "Pollen", color: "--pollen" },
+        { key: "feed_amps", label: "Feeder", color: "--feed" }
+      ],
+      watt: [
+        { key: "total_watts", label: "Total", color: "--total", dash: true },
+        { key: "nectar_watts", label: "Nectar", color: "--nectar" },
+        { key: "pollen_watts", label: "Pollen", color: "--pollen" },
+        { key: "feed_watts", label: "Feeder", color: "--feed" }
+      ],
+      bat: [{ key: "battery_v", label: "Battery", color: "--batt" }]
+    };
+  }
+  function renderLegends() {
+    var S = series();
+    function leg(list, extra) {
+      return list.map(function (s) {
+        return '<span><span class="sw' + (s.dash ? " dash" : "") + '" style="border-color:' + css(s.color) + '"></span>' + s.label + '</span>';
+      }).join("") + (extra || "");
+    }
+    var bands = ["START spin-up", "--band-start", "WAIT feeding", "--band-wait", "REQUEUE", "--band-requeue", "STOP", "--band-stop"];
+    var b = "";
+    for (var i = 0; i < bands.length; i += 2)
+      b += '<span><span class="sw box" style="background:' + css(bands[i + 1]) + '"></span>' + bands[i] + '</span>';
+    var c = cmp ? '<span><span class="sw" style="border-color:' + css("--muted") + ';opacity:.6"></span>Compare shot (measured)</span>' : "";
+    $("leg-rpm").innerHTML = leg(S.rpm, c) + b;
+    $("leg-pwr").innerHTML = leg(S.pwr);
+    $("leg-amp").innerHTML = leg(S.amp);
+    $("leg-watt").innerHTML = leg(S.watt);
+  }
+
+  function bandColor(d, i) {
+    var st = d.state[i];
+    if (st === "START") return d.start_state[i] === "WAIT" ? "--band-wait" : "--band-start";
+    if (st === "WAIT") return "--band-wait";
+    if (st === "REQUEUE") return "--band-requeue";
+    if (st === "STOP") return "--band-stop";
+    return "--band-tail";
+  }
+
+  // ---------- drawing ----------
+  function niceStep(range, target) {
+    var raw = range / target, mag = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / mag;
+    return (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  }
+
+  function drawChart(canvas, list, opts) {
+    var dpr = window.devicePixelRatio || 1;
+    // Remember the chart's height from the HTML once: setting canvas.height below
+    // (scaled for high-resolution screens) overwrites that attribute.
+    if (!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute("height");
+    var W = canvas.clientWidth, H = parseInt(canvas.dataset.h, 10);
+    canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + "px";
+    var g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var L = 52, R = 10, T = 8, B = 24, pw = W - L - R, ph = H - T - B;
+
+    var tMax = Math.max(cur.t_ms[cur.t_ms.length - 1] || 1, cmp ? cmp.t_ms[cmp.t_ms.length - 1] || 0 : 0);
+    var lo = Infinity, hi = -Infinity;
+    function scan(d, keys) {
+      keys.forEach(function (k) { (d[k] || []).forEach(function (v) { if (isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); });
+    }
+    scan(cur, list.map(function (s) { return s.key; }));
+    if (cmp && opts.cmpKeys) scan(cmp, opts.cmpKeys);
+    if (opts.fixed) { lo = Math.min(lo, opts.fixed[0]); hi = Math.max(hi, opts.fixed[1]); }
+    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    if (opts.zero) lo = Math.min(lo, 0);
+    var pad = (hi - lo) * 0.06 || 1; hi += pad; if (!opts.zero && !opts.fixed) lo -= pad;
+    var step = niceStep(hi - lo, ph / 45);
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+
+    var X = function (t) { return L + (t / tMax) * pw; };
+    var Y = function (v) { return T + ph - ((v - lo) / (hi - lo)) * ph; };
+
+    g.clearRect(0, 0, W, H);
+    // state bands
+    var d = cur, n = d.t_ms.length;
+    for (var i = 0; i < n; ) {
+      // one rectangle per run of rows in the same state, so the bands have no seams
+      var band = bandColor(d, i), j = i;
+      while (j + 1 < n && bandColor(d, j + 1) === band) j++;
+      var x0 = X(d.t_ms[i]), x1 = j + 1 < n ? X(d.t_ms[j + 1]) : X(tMax);
+      g.fillStyle = css(band); g.fillRect(x0, T, x1 - x0, ph);
+      i = j + 1;
+    }
+    // grid + y labels
+    g.strokeStyle = css("--grid"); g.fillStyle = css("--muted"); g.lineWidth = 1;
+    g.font = "11px system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
+    for (var v = lo; v <= hi + step / 2; v += step) {
+      var y = Math.round(Y(v)) + 0.5;
+      g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+      g.fillText(+v.toFixed(3), L - 6, y);
+    }
+    // x labels (ms)
+    var xs = niceStep(tMax, pw / 90); g.textAlign = "center"; g.textBaseline = "top";
+    for (var t = 0; t <= tMax; t += xs) g.fillText(Math.round(t) + (t === 0 ? " ms" : ""), X(t), T + ph + 6);
+
+    function line(dd, key, color, dash, alpha) {
+      var ts = dd.t_ms, vs = dd[key]; if (!vs) return;
+      g.save(); g.strokeStyle = color; g.globalAlpha = alpha || 1; g.lineWidth = dash ? 1.5 : 2;
+      g.setLineDash(dash ? [6, 4] : []); g.beginPath();
+      var started = false;
+      for (var i = 0; i < ts.length; i++) {
+        if (!isFinite(vs[i])) { started = false; continue; }
+        if (!started) { g.moveTo(X(ts[i]), Y(vs[i])); started = true; } else g.lineTo(X(ts[i]), Y(vs[i]));
+      }
+      g.stroke(); g.restore();
+    }
+    if (cmp && opts.cmpKeys) opts.cmpKeys.forEach(function (k) { line(cmp, k, css(opts.cmpColor || (k.indexOf("nectar") === 0 ? "--nectar" : "--pollen")), false, 0.3); });
+    list.forEach(function (s) { line(cur, s.key, css(s.color), s.dash); });
+
+    // hover line
+    if (hoverT !== null && hoverT <= tMax) {
+      g.save(); g.strokeStyle = css("--text"); g.globalAlpha = 0.5; g.setLineDash([3, 3]);
+      g.beginPath(); g.moveTo(Math.round(X(hoverT)) + 0.5, T); g.lineTo(Math.round(X(hoverT)) + 0.5, T + ph); g.stroke(); g.restore();
+    }
+    return { canvas: canvas, L: L, pw: pw, tMax: tMax };
+  }
+
+  function drawAll() {
+    if (!cur) return;
+    var S = series(), elec = hasElec(cur);
+    document.querySelectorAll(".elec").forEach(function (el) { el.style.display = elec ? "" : "none"; });
+    document.querySelector(".elec-missing").style.display = elec ? "none" : "";
+    charts = [
+      drawChart($("c-rpm"), S.rpm, { cmpKeys: ["nectar_rpm", "pollen_rpm"] }),
+      drawChart($("c-pwr"), S.pwr, { fixed: [-0.1, 1] }),
+      drawChart($("c-bat"), S.bat, {})
+    ];
+    if (elec) {
+      charts.push(drawChart($("c-amp"), S.amp, { zero: true }));
+      charts.push(drawChart($("c-watt"), S.watt, { zero: true, cmpKeys: hasElec(cmp) ? ["total_watts"] : null, cmpColor: "--total" }));
+    }
+  }
+
+  // ---------- hover readout ----------
+  function nearest(d, t) {
+    var a = d.t_ms, lo = 0, hi = a.length - 1;
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (a[m] < t) lo = m; else hi = m; }
+    return Math.abs(a[lo] - t) <= Math.abs(a[hi] - t) ? lo : hi;
+  }
+  function onMove(e) {
+    var ch = charts.filter(function (c) { return c.canvas === e.target; })[0]; if (!ch || !cur) return;
+    var rect = e.target.getBoundingClientRect();
+    var t = ((e.clientX - rect.left) - ch.L) / ch.pw * ch.tMax;
+    if (t < 0 || t > ch.tMax) { onLeave(); return; }
+    hoverT = t; drawAll();
+    var i = nearest(cur, t), d = cur;
+    function f(v, dp) { return isFinite(v) ? v.toFixed(dp) : "–"; }
+    var html = "<b>" + f(d.t_ms[i], 0) + " ms</b> · " + d.state[i] + (d.state[i] === "START" ? "/" + d.start_state[i] : "") +
+      "<br>Nectar " + f(d.nectar_rpm[i], 0) + " / " + f(d.nectar_set_rpm[i], 0) + " RPM, pwr " + f(d.nectar_power[i], 2) +
+      "<br>Pollen " + f(d.pollen_rpm[i], 0) + " / " + f(d.pollen_set_rpm[i], 0) + " RPM, pwr " + f(d.pollen_power[i], 2) +
+      "<br>Feeder " + f(d.feed_power[i], 2) + " · Battery " + f(d.battery_v[i], 2) + " V";
+    if (hasElec(d)) {
+      html += "<br>Current N " + f(d.nectar_amps[i], 2) + " · P " + f(d.pollen_amps[i], 2) + " · F " + f(d.feed_amps[i], 2) + " A" +
+        "<br>Power N " + f(d.nectar_watts[i], 0) + " · P " + f(d.pollen_watts[i], 0) + " · F " + f(d.feed_watts[i], 0) +
+        " · <b>total " + f(d.total_watts[i], 0) + " W</b>";
+    }
+    if (cmp) {
+      var j = nearest(cmp, t);
+      html += "<br><span style='color:" + css("--muted") + "'>compare: Nectar " + f(cmp.nectar_rpm[j], 0) + ", Pollen " + f(cmp.pollen_rpm[j], 0) + " RPM</span>";
+    }
+    var r = $("readout"); r.innerHTML = html; r.style.display = "block";
+    var x = e.clientX + 14, y = e.clientY + 14;
+    if (x + r.offsetWidth > window.innerWidth - 8) x = e.clientX - r.offsetWidth - 14;
+    if (y + r.offsetHeight > window.innerHeight - 8) y = e.clientY - r.offsetHeight - 14;
+    r.style.left = x + "px"; r.style.top = y + "px";
+  }
+  function onLeave() { hoverT = null; $("readout").style.display = "none"; drawAll(); }
+
+  ["c-rpm", "c-pwr", "c-bat", "c-amp", "c-watt"].forEach(function (id) {
+    $(id).addEventListener("mousemove", onMove);
+    $(id).addEventListener("mouseleave", onLeave);
+  });
+  $("file").addEventListener("change", function () { $("auto").checked = false; loadShot(); });
+  $("cmp").addEventListener("change", loadShot);
+  $("refresh").addEventListener("click", function () { loadList(false); });
+  window.addEventListener("resize", drawAll);
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { renderLegends(); drawAll(); });
+
+  // Poll for new shots every 2 s so the page follows along during practice.
+  loadList(true);
+  setInterval(function () { if (!document.hidden) loadList(false); }, 2000);
+})();
+</script>
+</body>
+</html>

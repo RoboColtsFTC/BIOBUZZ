@@ -17,6 +17,7 @@ import com.qualcomm.robotcore.hardware.Gamepad;
 
 
 import org.firstinspires.ftc.teamcode.Actuation.ActuatorControl;
+import org.firstinspires.ftc.teamcode.LightsandIndicators.GoBuildaPWMLight;
 import org.firstinspires.ftc.teamcode.Perception.AprilTagData;
 
 @Config
@@ -40,6 +41,8 @@ public class Drivetrain {
 
     Gamepad driver;
     public static double ApirlTagRotationGain=2;
+    // Aim light: green when our goal's bearing is within this many degrees of straight ahead.
+    public static double AimTolerance_deg = 3;
     public boolean isfeildDrive =true;  // set true for feild orentated driving control.
 
     public static double headingAngle=0;
@@ -53,7 +56,7 @@ public class Drivetrain {
     public static double ki=.0025;
     public static double kd=0;
     PIDController controller = new PIDController(kp,ki,kd);
-
+    private boolean zeroPosePending = false;
     public double yticks;
     public double xticks;
     public AprilTagData TagData;
@@ -85,24 +88,24 @@ public class Drivetrain {
         drive.localizer.update();
         pos = drive.localizer.getPose();  // updated for
         headingAngle=drive.localizer.getHeading();//Math.toDegrees(pos.heading.toDouble());
-        headingAngleRotated= Rotation2d.fromDegrees(headingAngle+180);
-
-        if(TagData.red) {
-            AprilTagBearing = TagData.Red.Bearing;
-        }else{
-            AprilTagBearing = TagData.Blue.Bearing;
-        }
-
-        if(TagData.detectionState.isBlueGoalAprilTagDetected && !TagData.red) {
-            ActuatorControl.LockIndicator1.SetColor(.5);
-            ActuatorControl.LockIndicator2.SetColor(.5);
-        }else if (TagData.detectionState.isRedGoalAprilTagDetected && TagData.red){
-            ActuatorControl.LockIndicator1.SetColor(.5);
-            ActuatorControl.LockIndicator2.SetColor(.5);
-        }else{
-            ActuatorControl.LockIndicator1.SetColor(0);
-            ActuatorControl.LockIndicator2.SetColor(0);
-        }
+        headingAngleRotated= Rotation2d.fromDegrees(headingAngle);
+        //QheadingAngleRotated= Rotation2d.fromDegrees(headingAngle);
+//        if(TagData.red) {
+//            AprilTagBearing = TagData.Red.Bearing;
+//        }else{
+//            AprilTagBearing = TagData.Blue.Bearing;
+//        }
+//
+//        if(TagData.detectionState.isBlueGoalAprilTagDetected && !TagData.red) {
+//            ActuatorControl.LockIndicator1.SetColor(.5);
+//            ActuatorControl.LockIndicator2.SetColor(.5);
+//        }else if (TagData.detectionState.isRedGoalAprilTagDetected && TagData.red){
+//            ActuatorControl.LockIndicator1.SetColor(.5);
+//            ActuatorControl.LockIndicator2.SetColor(.5);
+//        }else{
+//            ActuatorControl.LockIndicator1.SetColor(0);
+//            ActuatorControl.LockIndicator2.SetColor(0);
+//        }
 
 //        if(TagData.detectionState.isAnyTagDetected){
 //            ActuatorControl.LockIndicator.SetColor(.5);
@@ -111,6 +114,19 @@ public class Drivetrain {
 //            ActuatorControl.LockIndicator.SetColor(0);
 //        }
 //
+        // Aim light: yellow = our upright goal is in view, green = aimed at it
+        // (bearing within AimTolerance_deg), off = our goal not in view.
+        boolean ourGoalSeen = TagData.red
+                ? TagData.detectionState.isRedGoalAprilTagDetected
+                : TagData.detectionState.isBlueGoalAprilTagDetected;
+        double goalBearing = TagData.red ? TagData.Red.Bearing : TagData.Blue.Bearing;
+        boolean aimed = ourGoalSeen && Math.abs(goalBearing) <= AimTolerance_deg;
+        if (ActuatorControl.LockIndicator1 != null) {
+            ActuatorControl.LockIndicator1.SetColor(aimed ? GoBuildaPWMLight.GREEN
+                    : ourGoalSeen ? GoBuildaPWMLight.YELLOW : GoBuildaPWMLight.OFF);
+        }
+        opMode.telemetry.addData("Aim light", aimed ? "GREEN (aimed)" : ourGoalSeen ? "YELLOW (goal seen)" : "off");
+
         dashboard =  FtcDashboard.getInstance();
         TelemetryPacket packet = new TelemetryPacket();
 
@@ -123,24 +139,24 @@ public class Drivetrain {
         packet.put("isRedGoalAprilTagDetected",TagData.detectionState.isRedGoalAprilTagDetected);
         dashboard.sendTelemetryPacket(packet);
 
-       if(driver.a) {
-           thetaPower = controller.calculate(headingAngle, -45 + 180);
-        } else if(driver.x){
-           thetaPower = controller.calculate(headingAngle, 90);
-       } else if(driver.b) {
-           thetaPower = controller.calculate(headingAngle, -90);
+//       if(driver.a) {
+//           thetaPower = controller.calculate(headingAngle, -45 + 180);
+//        } else if(driver.x){
+//           thetaPower = controller.calculate(headingAngle, 90);
+//       } else if(driver.b) {
+//           thetaPower = controller.calculate(headingAngle, -90);
+//
+//       } else
 
-       } else if ((driver.right_trigger>.5) &&  TagData.detectionState.isAnyTagDetected){
+        // Auto-aim only when our goal is in view (ourGoalSeen, above). It used to turn on for
+        // any tag, so the upside-down CELL or the other alliance's tags took the turn stick
+        // away with nothing to aim at (our goal's bearing reads 0 when it isn't seen).
+        if ((driver.right_trigger>.5) && ourGoalSeen){
                 thetaPower=drive.RotateTwardsGoal();
 //               thetaPower = controller.calculate(headingAngle, AprilTagBearing) * ApirlTagRotationGain;
                opMode.telemetry.addData("IMU Reading", "%5.1f inches", AprilTagBearing);
 
        } else {
-
-
-
-
-
 
           thetaPower = -driver.right_stick_x * Math.PI;
        }
@@ -184,11 +200,15 @@ public class Drivetrain {
                 wheelSpeeds.frontRightMetersPerSecond
         });
 
-       if(driver.back){
+        // updated to make sure the IMU is ready after reset.
+        if (driver.back) {
+            drive.localizer.resetPinpointIMU();
+            zeroPosePending = true;
+        }
 
-           drive.localizer.resetPinpointIMU();
-           drive.localizer.setPose(new Pose2d(0,0,0));
-
-       }
+        if (zeroPosePending && drive.localizer.GetIMUStatus().equals("READY")) {
+            drive.localizer.setPose(new Pose2d(0, 0, 0));
+            zeroPosePending = false;
+        }
     }
 }

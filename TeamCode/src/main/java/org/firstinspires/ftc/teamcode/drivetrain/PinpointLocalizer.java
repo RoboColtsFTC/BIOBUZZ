@@ -19,8 +19,9 @@ import java.util.Objects;
 @Config
 public final class PinpointLocalizer implements Localizer {
     public static class Params {
-        public double parYTicks = -9.1734505f;  // Calulation made by refrencing cad drawing for robot)
-        public double perpXTicks = 1.91008833f;//  Calculations made by referencing cad drawing for robot
+        public double parYTicks = -1591.3; //  X pod: 79.99 mm right of center × 19.894 ticks/mm (left = +)
+        public double perpXTicks = 264; //   Y pod: 13.27 mm forward of center × 19.894 ticks/mm (forward = +)
+
     }
 
     public static Params PARAMS = new Params();
@@ -42,7 +43,7 @@ public final class PinpointLocalizer implements Localizer {
 
         // TODO: reverse encoder directions if needed
         initialParDirection = GoBildaPinpointDriver.EncoderDirection.REVERSED;
-        initialPerpDirection = GoBildaPinpointDriver.EncoderDirection.REVERSED;
+        initialPerpDirection = GoBildaPinpointDriver.EncoderDirection.FORWARD;
 
         driver.setEncoderDirections(initialParDirection, initialPerpDirection);
 
